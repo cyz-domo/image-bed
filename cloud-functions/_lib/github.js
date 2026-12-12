@@ -22,7 +22,7 @@ const cachedToken = { token: null, expiresAt: 0 };
 export async function installationToken(env) {
   if (cachedToken.token && Date.now() < cachedToken.expiresAt) return cachedToken.token;
   const config = runtimeEnv(env);
-  const response = await fetch(`https://api.github.com/app/installations/${config.GITHUB_APP_INSTALLATION_ID}/access_tokens`, { method: "POST", headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${await appJwt(config)}`, "X-GitHub-Api-Version": "2022-11-28" } });
+  const response = await fetch(`https://api.github.com/app/installations/${config.GITHUB_APP_INSTALLATION_ID}/access_tokens`, { method: "POST", headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${await appJwt(config)}`, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "image-bed-worker" } });
   if (!response.ok) throw new Error("GitHub App 安装令牌获取失败");
   const token = (await response.json()).token;
   cachedToken.token = token; cachedToken.expiresAt = Date.now() + 45 * 60 * 1000;
@@ -31,6 +31,6 @@ export async function installationToken(env) {
 
 export async function ghApi(env, repoPath, init = {}) {
   const config = runtimeEnv(env);
-  const response = await fetch(`https://api.github.com/repos/${config.GITHUB_OWNER}/${config.GITHUB_REPO}/${repoPath}`, { ...init, headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${await installationToken(env)}`, "X-GitHub-Api-Version": "2022-11-28", ...(init.headers || {}) } });
+  const response = await fetch(`https://api.github.com/repos/${config.GITHUB_OWNER}/${config.GITHUB_REPO}/${repoPath}`, { ...init, headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${await installationToken(env)}`, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "image-bed-worker", ...(init.headers || {}) } });
   return response;
 }
