@@ -14,20 +14,7 @@ const MAX_BATCH = 20;
 async function batchDelete(env, paths) {
   if (!paths.length) return { ok: true, deleted: [] };
   
-  // 收集原图和对应存在的缩略图路径
-  const treeEntries = [];
-  for (const path of paths) {
-    treeEntries.push({ path, mode: "100644", type: "blob", sha: null });
-    treeEntries.push({ path: `.thumbnails/${path.slice("images/".length)}`, mode: "100644", type: "blob", sha: null });
-  }
-
   try {
-    // 图库索引在同一次提交里剔除被删项；索引本身不可用时只删文件，下次列表会全量扫描兜底
-    try {
-      const existing = await readIndex(env);
-      if (existing) treeEntries.push(await indexBlobEntry(env, dropRecords(existing.records, paths)));
-    } catch (cause) { console.warn("[delete] 索引更新准备失败:", cause?.message); }
-
     // 1. 获取 main 分支最新 commit sha
     const refRes = await ghApi(env, "git/ref/heads/main");
     if (!refRes.ok) return { ok: false, message: `获取分支引用失败 (${refRes.status})` };
@@ -38,7 +25,38 @@ async function batchDelete(env, paths) {
     if (!commitRes.ok) return { ok: false, message: `获取 Commit 失败 (${commitRes.status})` };
     const baseTreeSha = (await commitRes.json()).tree.sha;
 
-    // 3. 创建包含删除条目的新 tree（sha: null 表示删除）
+    // 3. 过滤掉仓库里本就不存在的路径（GitHub git/trees 对不存在路径传 sha:null 会返回 422）
+    let existingSet = null;
+    try {
+      const baseTreeRes = await ghApi(env, `git/trees/${baseTreeSha}?recursive=1`);
+      if (baseTreeRes.ok) {
+        const baseTreeData = await baseTreeRes.json();
+        if (!baseTreeData.truncated && Array.isArray(baseTreeData.tree)) {
+          existingSet = new Set(baseTreeData.tree.map((entry) => entry.path));
+        }
+      }
+    } catch {}
+
+    const treeEntries = [];
+    for (const path of paths) {
+      if (!existingSet || existingSet.has(path)) {
+        treeEntries.push({ path, mode: "100644", type: "blob", sha: null });
+      }
+      const thumbPath = `.thumbnails/${path.slice("images/".length)}`;
+      if (existingSet ? existingSet.has(thumbPath) : (await ghApi(env, `contents/${encodePath(thumbPath)}?ref=main`)).ok) {
+        treeEntries.push({ path: thumbPath, mode: "100644", type: "blob", sha: null });
+      }
+    }
+
+    // 图库索引在同一次提交里剔除被删项；索引本身不可用时只删文件，下次列表会全量扫描兜底
+    try {
+      const existing = await readIndex(env);
+      if (existing) treeEntries.push(await indexBlobEntry(env, dropRecords(existing.records, paths)));
+    } catch (cause) { console.warn("[delete] 索引更新准备失败:", cause?.message); }
+
+    if (!treeEntries.length) return { ok: true, deleted: paths };
+
+    // 4. 创建包含删除条目的新 tree（sha: null 表示删除）
     const treeRes = await ghApi(env, "git/trees", {
       method: "POST",
       body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries })
