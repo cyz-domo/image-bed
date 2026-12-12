@@ -168,7 +168,7 @@ export async function reserveDailyQuota(env, limit, owner = "default") {
   const ownerId = await userId(env, owner);
   const store = kv(env);
   const increment = typeof store?.incr === "function" ? store.incr : store?.increment;
-  if (!store || typeof increment !== "function") {
+  if (!store) {
     const key = todayKey();
     const state = await loadState(env);
     const entry = state.daily?.[ownerId];
@@ -178,6 +178,15 @@ export async function reserveDailyQuota(env, limit, owner = "default") {
     return { allowed: true, used: count + 1, remaining: limit - count - 1, key, fallback: true };
   }
   const key = `daily_uploads:${ownerId}:${todayKey()}`;
+  if (typeof increment !== "function") {
+    const raw = await store.get(key).catch(() => null);
+    const count = Number(raw ?? 0);
+    const current = Number.isFinite(count) && count >= 0 ? count : 0;
+    if (current >= limit) return { allowed: false, used: current, remaining: 0, key };
+    const next = current + 1;
+    await store.put(key, String(next), { expirationTtl: 172800 });
+    return { allowed: true, used: next, remaining: limit - next, key };
+  }
   const used = Number(await increment.call(store, key, 1));
   if (!Number.isFinite(used) || used < 1) throw Object.assign(new Error("每日配额计数返回值无效"), { code: "QUOTA_STORE_UNAVAILABLE" });
   if (used > limit) { try { await increment.call(store, key, -1); } catch {} return { allowed: false, used: used - 1, remaining: 0 }; }
@@ -194,8 +203,17 @@ export async function readDailyUsed(env, owner = "default") {
 
 export async function releaseDailyQuota(env, reservation) {
   const store = kv(env);
-  const increment = typeof store?.incr === "function" ? store.incr : store?.increment;
-  if (reservation?.key && typeof increment === "function") await increment.call(store, reservation.key, -1);
+  if (!store || !reservation?.key) return;
+  const increment = typeof store.incr === "function" ? store.incr : store.increment;
+  if (typeof increment === "function") {
+    await increment.call(store, reservation.key, -1);
+  } else {
+    const raw = await store.get(reservation.key).catch(() => null);
+    const current = Number(raw ?? 0);
+    if (Number.isFinite(current) && current > 0) {
+      await store.put(reservation.key, String(current - 1), { expirationTtl: 172800 }).catch(() => {});
+    }
+  }
 }
 
 export function revokeSession(state, sessionId) { if (!state.revoked.includes(sessionId)) state.revoked.push(sessionId); if (state.revoked.length > 200) state.revoked.splice(0, state.revoked.length - 200); }

@@ -95,9 +95,7 @@ export async function onRequest({ request, env }) {
           const candidate = new Uint8Array(await thumbFile.arrayBuffer());
           if (candidate.length <= 1048576 && (magic(candidate, "image/webp") || magic(candidate, "image/png") || magic(candidate, "image/jpeg"))) {
             thumbBytes = candidate;
-            const thumbExt = magic(candidate, "image/png") ? "png" : magic(candidate, "image/jpeg") ? "jpg" : "webp";
-            const baseName = path.split("/").pop().replace(/\.[^.]+$/, "");
-            thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${baseName}.${thumbExt}`;
+            thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${path.split("/").pop()}`;
           }
         }
       } catch (cause) { thumbBytes = null; thumbPath = null; thumbWarning = cause?.message || "缩略图处理失败"; }
