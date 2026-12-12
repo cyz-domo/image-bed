@@ -802,6 +802,10 @@ async function uploadOne(file, done, total) {
   if (payload !== file) setStatus(`已压缩 ${file.name}（${(file.size / 1048576).toFixed(1)} MB → ${(payload.size / 1048576).toFixed(1)} MB），上传中……`);
   if (payload.size > 3.5 * 1048576) return uploadDirect(payload, done, total); // 压缩后仍超 3.5MB（或保留原图），走直传
   const form = new FormData(); form.append("file", payload); form.append("partition", state.currentUploadPartition || "");
+  try {
+    const thumbBlob = await makeThumbBlob(payload);
+    if (thumbBlob && thumbBlob.size < payload.size) form.append("thumb", thumbBlob, "thumb.webp");
+  } catch {}
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     try {
       // XHR 以获得真实上传进度（大 GIF 不压缩时尤其需要）

@@ -7,10 +7,12 @@ node_modules/
 *.sketch
 
 
-# Tencent Cloud EdgeOne
+# Tencent Cloud EdgeOne & Cloudflare Workers
 .env
 .edgeone/*
 .tef_dist/*
+dist-cf/
+.wrangler/
 
 # Never commit or deploy GitHub App private keys or local upload copies.
 *.pem

@@ -1,0 +1,11 @@
+name = "image-bed"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist-cf"
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "IMAGE_KV"
+id = "f514e9e99ffb4e07805fd71a0985af7f"

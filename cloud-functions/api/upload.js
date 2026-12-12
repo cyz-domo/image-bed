@@ -1,4 +1,3 @@
-import sharp from "sharp";
 import { readSession, authUnavailable } from "../_lib/auth.js";
 import { ghApi } from "../_lib/github.js";
 import { loadState, updateState, reserveDailyQuota, releaseDailyQuota, writeHistoryCache, readHistoryCache, invalidateHistoryCache, userId } from "../_lib/state.js";
@@ -76,45 +75,35 @@ export async function onRequest({ request, env }) {
       const isVideo = sniffed === "video/mp4";
       const keepOriginal = isVideo || partitionConfig[partition || "default"]?.compress === false;
 
-      let output = source;
-      let extension = sniffed === "image/png" ? "png" : sniffed === "image/jpeg" ? "jpg" : sniffed === "image/gif" ? "gif" : isVideo ? "mp4" : "webp";
-      let outputType = sniffed;
+      const output = source;
+      const extension = sniffed === "image/png" ? "png" : sniffed === "image/jpeg" ? "jpg" : sniffed === "image/gif" ? "gif" : isVideo ? "mp4" : "webp";
+      const outputType = sniffed;
 
-      if (!keepOriginal && sniffed !== "image/gif" && sniffed !== "image/webp") {
-        output = await sharp(source).resize({ width: 2560, height: 2560, fit: "inside", withoutEnlargement: true }).webp({ quality: 82, effort: 2 }).toBuffer();
-        extension = "webp";
-        outputType = "image/webp";
-      }
-      if (!keepOriginal && output.length > 5242880) return error("COMPRESSED_FILE_TOO_LARGE", `图片 [${file.name}] 压缩后仍超过 5 MB`, 413);
+      if (!keepOriginal && output.length > 5242880) return error("COMPRESSED_FILE_TOO_LARGE", `图片 [${file.name}] 不能超过 5 MB`, 413);
       if (isVideo && output.length > 20971520) return error("FILE_TOO_LARGE", `视频 [${file.name}] 不能超过 20 MB`, 413);
 
       const path = `images/${partitionPrefix}${year}/${month}/${randomName(extension)}`;
 
-      // 缩略图（单通道轻量压缩，effort: 2 降低函数执行耗时）
+      // 缩略图 / 视频封面由浏览器端生成并随表单传入（兼容 Cloudflare Workers 无 sharp 环境）
       let thumbBytes = null;
       let thumbPath = null;
       let thumbWarning = null;
-      if (isVideo) {
-        try {
-          const posterFile = form.getAll("poster")[idx] || form.get("poster");
-          if (posterFile && typeof posterFile.arrayBuffer === "function") {
-            const posterBytes = new Uint8Array(await posterFile.arrayBuffer());
-            if (magic(posterBytes, "image/webp") || magic(posterBytes, "image/png") || magic(posterBytes, "image/jpeg")) {
-              thumbBytes = await sharp(posterBytes).resize({ width: 640, height: 640, fit: "inside", withoutEnlargement: true }).webp({ quality: 70, effort: 2 }).toBuffer();
-              thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${path.split("/").pop()}`;
-            }
+      try {
+        const field = isVideo ? "poster" : "thumb";
+        const thumbFile = form.getAll(field)[idx] || form.get(field);
+        if (thumbFile && typeof thumbFile.arrayBuffer === "function") {
+          const candidate = new Uint8Array(await thumbFile.arrayBuffer());
+          if (candidate.length <= 1048576 && (magic(candidate, "image/webp") || magic(candidate, "image/png") || magic(candidate, "image/jpeg"))) {
+            thumbBytes = candidate;
+            const thumbExt = magic(candidate, "image/png") ? "png" : magic(candidate, "image/jpeg") ? "jpg" : "webp";
+            const baseName = path.split("/").pop().replace(/\.[^.]+$/, "");
+            thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${baseName}.${thumbExt}`;
           }
-        } catch (cause) { thumbBytes = null; thumbPath = null; thumbWarning = cause?.message || "封面处理失败"; }
-      } else {
-        try {
-          thumbBytes = await sharp(source).resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true }).webp({ quality: 65, effort: 2 }).toBuffer();
-          thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${path.split("/").pop()}`;
-        } catch (cause) { thumbBytes = null; thumbPath = null; thumbWarning = cause?.message || "缩略图生成失败"; }
-      }
-      // 原图已经要存下了，缺缩略图只影响图库首屏；静默降级会让人以为一切正常
-      if (!thumbPath) thumbWarning = thumbWarning || (isVideo ? "未收到可用的视频封面" : "缩略图生成失败");
+        }
+      } catch (cause) { thumbBytes = null; thumbPath = null; thumbWarning = cause?.message || "缩略图处理失败"; }
+      if (!thumbPath && isVideo) thumbWarning = thumbWarning || "未收到可用的视频封面";
 
-      processedFiles.push({ path, thumbPath, thumbWarning, isVideo, outputType, bytes: output.length, compressed: !keepOriginal && sniffed !== "image/gif", output, thumbBytes });
+      processedFiles.push({ path, thumbPath, thumbWarning, isVideo, outputType, bytes: output.length, compressed: !keepOriginal && sniffed === "image/webp", output, thumbBytes });
     }
 
     // 3. 将所有文件通过 Git Data API 打包写入（并发执行网络 I/O，消除超时风险）
