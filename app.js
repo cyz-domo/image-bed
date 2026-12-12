@@ -399,7 +399,8 @@ async function saveSettings() {
   const errorEl = $("setting-hero-error"), acceleratorError = $("setting-accelerator-error"), storageError = $("setting-storage-error");
   errorEl.hidden = true; acceleratorError.hidden = true; storageError.hidden = true;
   const heroUrl = $("setting-hero-url").value.trim();
-  const acceleratorUrl = $("setting-accelerator-url").value.trim();
+  const acceleratorUrl = $("setting-accelerator-url").value.trim().replace(/\/+$/, "");
+  $("setting-accelerator-url").value = acceleratorUrl;
   const saveButton = $("setting-save"); if (saveButton.disabled) return; saveButton.disabled = true;
   if (heroUrl && !safeRemoteUrl(heroUrl)) { errorEl.textContent = "需要有效的 https:// 图片地址"; errorEl.hidden = false; showSettingsTab("appearance"); saveButton.disabled = false; return; }
   const dailyLimit = Number($("setting-daily-limit").value), maxFileMb = Number($("setting-max-size").value), heroBlur = Number($("setting-hero-blur").value);
