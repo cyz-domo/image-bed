@@ -1,7 +1,7 @@
 import { ghApi } from "../_lib/github.js";
 import { readSession, isAdminSession } from "../_lib/auth.js";
 import { readHistoryCache, writeHistoryCache, loadState, readMemoryHistory, writeMemoryHistory, userId, ownerMatches } from "../_lib/state.js";
-import { readIndex, writeIndex, itemsToRecords, recordsToItems, thumbPathOf } from "../_lib/history-index.js";
+import { readIndex, writeIndex, itemsToRecords, recordsToItems, thumbPathOf, itemSortKey } from "../_lib/history-index.js";
 import { json, error } from "../_lib/http.js";
 import { imageUrl } from "../_lib/image-url.js";
 import { partitionOf } from "../_lib/partition.js";
@@ -65,13 +65,18 @@ export async function onRequest({ request, env }) {
     }
     // 地址一律用 @main：钉到 commit 的地址在文件从 main 删掉后仍返回 200，
     // 公开仓库里等于"发出去就永久收不回"，所以这里不做 sha 钉版
-    const normalizeItems = (list) => list.map((item) => ({
-      ...item,
-      partition: item.partition ?? partitionOf(item.path),
-      type: item.type ?? fileTypeOf(item.path),
-      url: imageUrl(config, item.path, settings),
-      ...(item.thumb ? { thumb: imageUrl(config, thumbPathOf(item.path), settings) } : {}),
-    }));
+    const normalizeItems = (list) => [...list]
+      .sort((a, b) => {
+        const ka = itemSortKey(a.path), kb = itemSortKey(b.path);
+        return ka < kb ? 1 : ka > kb ? -1 : 0;
+      })
+      .map((item) => ({
+        ...item,
+        partition: item.partition ?? partitionOf(item.path),
+        type: item.type ?? fileTypeOf(item.path),
+        url: imageUrl(config, item.path, settings),
+        ...(item.thumb ? { thumb: imageUrl(config, thumbPathOf(item.path), settings) } : {}),
+      }));
     items = normalizeItems(items);
     // 视图范围与数据隔离：
     // 普通用户：始终只能看明确属于自己的图片

@@ -22,7 +22,15 @@ export function isValidIndexRecord(record) {
   return !!record && typeof record === "object" && typeof record.p === "string" && IMAGE_PATH.test(record.p);
 }
 
-// 清洗 + 去重（后写覆盖前写）+ 按路径倒序，保证索引顺序即"最新优先"的近似顺序
+export function itemSortKey(path) {
+  const file = String(path || "").split("/").pop() || "";
+  const ts = /^(\d{14})/.exec(file)?.[1];
+  if (ts) return `1:${ts}:${path}`;
+  const rel = String(path || "").replace(/^images\/(?:([^/]+)\/)?(\d{4}\/\d{2}\/.+)$/, "$2/$1");
+  return `0:${rel}`;
+}
+
+// 清洗 + 去重（后写覆盖前写）+ 按时间/年月倒序（跨分区也保持最新优先）
 // 顺带把早期版本写入的 c/m（commit sha）抹掉：公开仓库里不该留着“删图也收不回”的永久地址
 export function normalizeRecords(records) {
   const byPath = new Map();
@@ -33,7 +41,10 @@ export function normalizeRecords(records) {
     if (Number.isSafeInteger(record.s) && record.s >= 0) clean.s = record.s;
     byPath.set(record.p, clean);
   }
-  return [...byPath.values()].sort((a, b) => (a.p < b.p ? 1 : a.p > b.p ? -1 : 0));
+  return [...byPath.values()].sort((a, b) => {
+    const ka = itemSortKey(a.p), kb = itemSortKey(b.p);
+    return ka < kb ? 1 : ka > kb ? -1 : 0;
+  });
 }
 
 export function serializeIndex(records) {
