@@ -217,9 +217,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .settings-pop { top:68px; right:16px; left:16px; width:auto; max-height:calc(100vh - 84px); padding:20px; }
   .stats-trend-header { flex-wrap:wrap; gap:10px; }
   .lightbox { padding:12px; }
-  .lightbox-caption { align-items:flex-start; flex-direction:column; }
-  .lightbox-actions { margin-left:0; width:100%; }
-  .lightbox-actions .ghost-button { flex:1; }
+  .lightbox-body { max-height:100%; gap:10px; }
+  .lightbox-body img, .lightbox-body video { max-height:calc(100dvh - 250px); }
+  .lightbox-caption { align-items:flex-start; flex-direction:column; padding:12px; gap:8px; }
+  .lightbox-url { width:100%; }
+  .lightbox-actions { margin-left:0; width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .lightbox-actions .ghost-button { min-height:38px; padding:7px 10px; font-size:13px; white-space:nowrap; }
+  .lightbox-close { top:12px; right:12px; width:36px; height:36px; font-size:20px; }
   .lightbox-nav { width:40px; height:48px; font-size:28px; border-radius:12px; }
   .lightbox-prev { left:6px; }
   .lightbox-next { right:6px; }
