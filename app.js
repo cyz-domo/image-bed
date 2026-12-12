@@ -606,10 +606,23 @@ function makeVideoPoster(file) {
   });
 }
 
+// 原图预热（上传后、悬停卡片、大图翻页时静默触发 EdgeOne 边缘缓存与浏览器缓存）
+const warmedOriginals = new Set();
+function warmOriginalImage(url) {
+  const safe = safeRemoteUrl(url);
+  if (!safe || warmedOriginals.has(safe)) return;
+  if (warmedOriginals.size > 200) warmedOriginals.clear();
+  warmedOriginals.add(safe);
+  const img = new Image();
+  img.decoding = "async";
+  img.src = safe;
+}
+
 // 直传成功与普通上传共用的结果渲染
 function appendUploadResult(data) {
   const resultUrl = safeRemoteUrl(data.url);
   if (!resultUrl) return false;
+  if (data.type !== "video") warmOriginalImage(resultUrl);
   const result = document.createElement("div"); result.className = "result";
   const preview = document.createElement(data.type === "video" ? "video" : "img");
   if (data.type === "video") { preview.muted = true; preview.playsInline = true; if (data.thumb) preview.poster = data.thumb; }
@@ -1328,21 +1341,55 @@ function openLightbox(url, path) {
   if (index < 0) { showToast("图片不在当前页面"); return; }
   state.lightboxItems = items; state.lightboxPage = state.page; state.lightboxPerPage = perPageValue(); state.lightboxHasNext = state.hasNext; state.lightboxIndex = index; state.lightboxOpener = document.activeElement; updateLightbox(); $("lightbox").classList.remove("hidden"); $("lightbox").setAttribute("aria-hidden", "false"); $("lightbox-close").focus();
 }
+let hoverWarmTimer = 0;
+$("gallery").addEventListener("pointerover", (event) => {
+  const shot = event.target.closest(".shot[data-url]");
+  if (!shot || shot.dataset.type === "video") return;
+  clearTimeout(hoverWarmTimer);
+  hoverWarmTimer = setTimeout(() => warmOriginalImage(shot.dataset.url), 150);
+});
+$("gallery").addEventListener("pointerout", (event) => {
+  if (event.target.closest(".shot[data-url]")) clearTimeout(hoverWarmTimer);
+});
+
 function updateLightbox() {
   const item = (state.lightboxItems || [])[state.lightboxIndex]; if (!item) return; const url = item.url, path = item.path;
   const image = $("lightbox-image"), videoEl = $("lightbox-video"), status = $("lightbox-status"), token = (state.lightboxImageToken = (state.lightboxImageToken || 0) + 1);
   const isVideo = item.type === "video";
+  image.onload = null; image.onerror = null;
   image.src = ""; image.hidden = true;
   videoEl.pause?.(); videoEl.removeAttribute("src"); videoEl.hidden = true;
-  status.hidden = false; status.textContent = state.lightboxLoading ? "正在加载更多图片…" : isVideo ? "视频加载中…" : "图片加载中…";
+  status.hidden = false; status.textContent = state.lightboxLoading ? "正在加载更多图片…" : isVideo ? "视频加载中…" : "原图加载中…";
   if (isVideo) {
     videoEl.onloadeddata = () => { if (token === state.lightboxImageToken) status.hidden = true; };
     videoEl.onerror = () => { if (token === state.lightboxImageToken) { status.hidden = false; status.textContent = "视频加载失败，请稍后重试"; } };
     videoEl.src = url;
   } else {
-    image.onload = () => { if (token === state.lightboxImageToken) { image.hidden = false; status.hidden = true; } };
-    image.onerror = () => { if (token === state.lightboxImageToken) { status.hidden = false; status.textContent = "图片加载失败，请稍后重试"; } };
-    image.src = url;
+    const thumbUrl = safeRemoteUrl(item.thumb);
+    if (thumbUrl) {
+      image.src = thumbUrl;
+      image.hidden = false;
+    }
+    const hiRes = new Image();
+    hiRes.decoding = "async";
+    hiRes.onload = () => {
+      if (token !== state.lightboxImageToken) return;
+      warmedOriginals.add(url);
+      image.src = url;
+      image.hidden = false;
+      status.hidden = true;
+    };
+    hiRes.onerror = () => {
+      if (token !== state.lightboxImageToken) return;
+      if (!thumbUrl) { status.hidden = false; status.textContent = "图片加载失败，请稍后重试"; }
+      else { status.hidden = false; status.textContent = "原图加载失败，当前显示缩略图"; }
+    };
+    hiRes.src = url;
+    // 静默预加载前后两张原图
+    for (const offset of [-1, 1]) {
+      const neighbor = (state.lightboxItems || [])[state.lightboxIndex + offset];
+      if (neighbor && neighbor.type !== "video") warmOriginalImage(neighbor.url);
+    }
   }
   image.alt = path || "预览图片"; $("lightbox-url").textContent = url; $("lightbox-index").textContent = `${state.lightboxPage} 页 · ${state.lightboxIndex + 1} / ${state.lightboxItems.length}`; updateLightboxControls(); $("lightbox-copy").onclick = async () => copyText(url, $("lightbox-copy"), path); $("lightbox-copy-md").onclick = async () => copyText(`![image](${url})`, $("lightbox-copy-md"), path); $("lightbox-open").href = url; $("lightbox-delete").style.display = state.loggedIn ? "" : "none"; $("lightbox-delete").onclick = () => deleteImage(url, path);
 }
