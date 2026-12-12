@@ -56,11 +56,12 @@ export async function onRequest({ request, env }) {
   try {
     const currentState = await loadState(config);
     const settings = currentState.settings || {};
-    let items = readMemoryHistory();
+    const fresh = url.searchParams.get("fresh") === "1";
+    const rebuild = url.searchParams.get("rebuild") === "1" && isAdminSession(session, env);
+    let items = (fresh || rebuild) ? null : readMemoryHistory();
     if (!items) {
-      const cached = await readHistoryCache(config);
-      const rebuild = url.searchParams.get("rebuild") === "1" && isAdminSession(session, env);
-      if (cached && !rebuild && Date.now() - cached.savedAt < KV_CACHE_TTL_MS) { items = cached.items; writeMemoryHistory(items); }
+      const cached = (fresh || rebuild) ? null : await readHistoryCache(config);
+      if (cached && Date.now() - cached.savedAt < KV_CACHE_TTL_MS) { items = cached.items; writeMemoryHistory(items); }
       else { items = await loadItems(config, rebuild); await writeHistoryCache(config, items); writeMemoryHistory(items); }
     }
     // 地址一律用 @main：钉到 commit 的地址在文件从 main 删掉后仍返回 200，

@@ -1213,20 +1213,21 @@ function warmThumbs(items) {
   schedule(() => urls.forEach((url) => { const image = new Image(); image.decoding = "async"; image.src = url; }));
 }
 
-async function loadGallery() {
+async function loadGallery(options = {}) {
   const requestId = ++state.galleryRequest;
   const perPage = perPageValue();
+  const fresh = !!options.fresh;
   $("gallery-login").classList.add("hidden");
   $("gallery-empty").classList.add("hidden");
   $("select-mode").classList.add("hidden");
-  const cached = readGalleryCache(state.page, perPage);
+  const cached = fresh ? null : readGalleryCache(state.page, perPage);
   if (cached) {
     applyGalleryPage(cached.items, cached.hasNext, cached.total, perPage);
     if (Date.now() - cached.savedAt < GALLERY_FRESH_MS) { prefetchNeighbours(perPage); return; }
   }
   else $("gallery").innerHTML = '<div class="skeleton" style="height:220px"></div><div class="skeleton" style="height:160px"></div><div class="skeleton" style="height:200px"></div>';
   try {
-    const data = await api(`/api/history?page=${state.page}&per_page=${perPage}${partitionQueryParam()}`);
+    const data = await api(`/api/history?page=${state.page}&per_page=${perPage}${partitionQueryParam()}${fresh ? "&fresh=1" : ""}`);
     if (requestId !== state.galleryRequest) return;
     const items = data.items;
     if (Array.isArray(data.partitions)) { state.partitions = data.partitions; updatePartitionUi(); }
@@ -1270,14 +1271,16 @@ async function deleteSelected() {
   if (!paths.length) return;
   if (!await confirmAsync(`确定删除选中的 ${paths.length} 张图片？删除后链接立即失效。`)) return;
   
-  // 1. 前端乐观更新：立即清空选择并刷新/移除界面卡片
+  // 1. 前端乐观更新：立即清空选择并从当前页移除卡片，不提前请求 /api/history
+  const removedSet = new Set(paths);
   selection.clear();
   $("delete-selected").disabled = true;
   showToast(`正在后台删除 ${paths.length} 张图片……`);
-  
-  // 乐观使本地缓存失效并重载
+  if (Array.isArray(state.pageItems)) {
+    const nextItems = state.pageItems.filter((item) => !removedSet.has(item.path));
+    applyGalleryPage(nextItems, state.hasNext, Math.max(0, (state.totalItems || nextItems.length) - paths.length), perPageValue(), { rerender: true });
+  }
   invalidateGalleryCache();
-  await loadGallery();
 
   // 2. 后台异步批量删除（由后端一次性 commit 删掉）
   try {
@@ -1296,7 +1299,7 @@ async function deleteSelected() {
   } finally {
     $("delete-selected").disabled = false;
     invalidateGalleryCache();
-    await loadGallery();
+    await loadGallery({ fresh: true });
   }
 }
 
@@ -1351,7 +1354,7 @@ async function deleteImage(url, knownPath) {
     const data = await api("/api/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paths: [knownPath] }) });
     const targetPath = knownPath;
     if (!(data.deleted || []).includes(targetPath) || (data.failed || []).some((item) => item.path === targetPath)) throw new Error(data.failed?.find((item) => item.path === targetPath)?.message || "图片删除未完成");
-    invalidateGalleryCache(); closeLightbox(); loadGallery();
+    invalidateGalleryCache(); closeLightbox(); loadGallery({ fresh: true });
   } catch (error) { showToast(`删除失败：${error.message}`, true); }
   finally { $("lightbox-delete").disabled = false; $("lightbox-delete").textContent = "删除"; }
 }
