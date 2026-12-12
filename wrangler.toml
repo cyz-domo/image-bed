@@ -9,3 +9,13 @@ binding = "ASSETS"
 [[kv_namespaces]]
 binding = "IMAGE_KV"
 id = "f514e9e99ffb4e07805fd71a0985af7f"
+
+[vars]
+ALLOWED_GITHUB_LOGIN = "cyz-domo"
+ALLOWED_USERS = "cyz13x"
+GITHUB_APP_CLIENT_ID = "Iv23liisDDAoETqU1tja"
+GITHUB_APP_ID = "4722535"
+GITHUB_APP_INSTALLATION_ID = "156654460"
+GITHUB_OWNER = "cyz-domo"
+GITHUB_REPO = "image-bed"
+PUBLIC_BASE_URL = "https://images.6143443.xyz"
