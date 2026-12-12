@@ -225,8 +225,31 @@ export async function onRequest({ request, env }) {
       }, env).catch((cause) => { console.warn("每日配额展示状态同步失败", cause); });
     }
 
-    // 5. 刷新历史缓存并构造结果返回
+    // 5. 刷新历史缓存（同步更新 KV 里的 history_cache，避免上传后图库仍读到旧缓存）并构造结果返回
     invalidateHistoryCache();
+    if (store) {
+      await (async () => {
+        try {
+          const cached = await readHistoryCache(env);
+          if (!cached || Date.now() - cached.savedAt >= 600000 || !Array.isArray(cached.items)) {
+            await store.delete?.("history_cache");
+            return;
+          }
+          const added = processedFiles.map((item) => ({
+            path: item.path,
+            partition,
+            owner: ownerId,
+            type: item.isVideo ? "video" : "image",
+            bytes: item.bytes,
+            ...(item.thumbPath ? { thumb: item.thumbPath } : {}),
+          }));
+          const addedSet = new Set(added.map((entry) => entry.path));
+          await writeHistoryCache(env, [...added, ...cached.items.filter((entry) => !addedSet.has(entry.path))]);
+        } catch {
+          await store.delete?.("history_cache").catch(() => {});
+        }
+      })();
+    }
     const results = processedFiles.map((item) => {
       // 一律用 @main：钉到 commit 的地址在文件删除后仍返回 200，等于发出去就收不回
       const url = imageUrl(env, item.path, state.settings);
