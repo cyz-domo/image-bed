@@ -784,6 +784,15 @@ async function uploadDirect(file, done, total) {
         const posterBase64 = await readAsBase64(posterBlob);
         if (posterBase64) { thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${name}`; try { const poster = await putGithub(thumbPath, posterBase64, `chore: thumb ${name}`); thumbCommitSha = poster?.commit?.sha || commitSha; } catch { thumbPath = null; } }
       }
+    } else {
+      try {
+        const thumbBlob = await makeThumbBlob(file);
+        if (thumbBlob && thumbBlob.size > 0 && thumbBlob.size < file.size) {
+          setStatus(`正在上传缩略图（${done + 1}/${total}）……`);
+          const thumbBase64 = await readAsBase64(thumbBlob);
+          if (thumbBase64) { thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${name}`; try { const thumbRes = await putGithub(thumbPath, thumbBase64, `chore: thumb ${name}`); thumbCommitSha = thumbRes?.commit?.sha || commitSha; } catch { thumbPath = null; } }
+        }
+      } catch {}
     }
     const data = await api("/api/upload/finalize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, partition, bytes: file.size, thumb_path: thumbPath, commit_sha: commitSha, thumb_commit_sha: thumbCommitSha }) });
     if (!appendUploadResult(data)) throw new Error("服务端返回了无效地址");
@@ -889,6 +898,12 @@ async function uploadBatch(files) {
         form.append("partition", state.currentUploadPartition || "");
         for (const item of batch) {
           form.append("files", item.payload, item.payload.name);
+          let thumbPart = new Blob([]);
+          try {
+            const thumbBlob = await makeThumbBlob(item.payload);
+            if (thumbBlob && thumbBlob.size > 0 && thumbBlob.size < item.payload.size) thumbPart = thumbBlob;
+          } catch {}
+          form.append("thumb", thumbPart, "thumb.webp");
         }
 
         const data = await new Promise((resolve, reject) => {

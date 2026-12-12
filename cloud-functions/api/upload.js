@@ -93,7 +93,7 @@ export async function onRequest({ request, env }) {
         const thumbFile = form.getAll(field)[idx] || form.get(field);
         if (thumbFile && typeof thumbFile.arrayBuffer === "function") {
           const candidate = new Uint8Array(await thumbFile.arrayBuffer());
-          if (candidate.length <= 1048576 && (magic(candidate, "image/webp") || magic(candidate, "image/png") || magic(candidate, "image/jpeg"))) {
+          if (candidate.length > 0 && candidate.length <= 1048576 && (magic(candidate, "image/webp") || magic(candidate, "image/png") || magic(candidate, "image/jpeg"))) {
             thumbBytes = candidate;
             thumbPath = `.thumbnails/${partitionPrefix}${year}/${month}/${path.split("/").pop()}`;
           }
